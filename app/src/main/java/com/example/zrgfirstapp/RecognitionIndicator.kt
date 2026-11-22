@@ -31,7 +31,7 @@ internal class RecognitionIndicator(activity: Activity) {
         repeat(2) {
             val slot = FrameLayout(activity)
             val icon = TextView(activity).apply {
-                text = "北"
+                text = "✓"
                 textSize = 26f
                 gravity = Gravity.CENTER
                 setTypeface(typeface, Typeface.BOLD)

@@ -182,20 +182,8 @@ class MainActivity : AppCompatActivity() {
     private var studentForeground = false
     private var assistantPlayer: MediaPlayer? = null
     private var assistantAudioFile: File? = null
-    private var experimentReminderAt = 0L
-    private var experimentReminderShown = false
     private var experimentReminderPopup: PopupWindow? = null
-    private val experimentReminderRunnable = object : Runnable {
-        override fun run() {
-            if (!studentForeground || isFinishing) return
-            if (assistantPlayer != null || screenState == ScreenState.DEMO_PLAYING) {
-                mainHandler.postDelayed(this, 1_000L)
-                return
-            }
-            experimentReminderShown = true
-            showExperimentReminder()
-        }
-    }
+    private val videoProgress by lazy { VideoProgress(panels.map { it.demoVideoView }) }
     private data class DemoVideo(
         val id: String,
         val label: String,
@@ -801,18 +789,46 @@ class MainActivity : AppCompatActivity() {
         enterLiveMinimal()
         photoControls.ready()
         playPrompt("assistant_ready")
-        if (experimentReminderAt == 0L) {
-            experimentReminderAt = SystemClock.uptimeMillis() + 180_000L
-            mainHandler.postAtTime(experimentReminderRunnable, experimentReminderAt)
-        }
     }
 
-    private fun showExperimentReminder() {
+    private fun setStudentTimer(timer: TimerRequest) {
+        val alarms = getSystemService(android.app.AlarmManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) {
+            photoControls.show("请允许精确闹钟，再说一次提醒")
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:$packageName"))) }
+            return
+        }
+        val replacing = StudentTimer.isSet(this)
+        val id = runCatching { StudentTimer.schedule(this, timer) }.getOrElse {
+            photoControls.show("定时器设置失败，请重试"); return
+        }
+        val label = if (replacing) "提醒已改为" else "已设提醒"
+        showExperimentReminder("$label：${timer.durationText}后 ${timer.task}".trimEnd())
+        if (timer.task.isNotBlank()) Thread {
+            runCatching {
+                val reply = postJson("$baseUrl/api/glasses/tts", JSONObject().put("text", timer.message))
+                val audio = Base64.decode(reply.getString("audio_data_url").substringAfter(','), Base64.DEFAULT)
+                val part = File(cacheDir, "timer-$id.part")
+                try {
+                    part.writeBytes(audio)
+                    if (StudentTimer.current(this, id)) {
+                        val file = StudentTimer.voiceFile(this, id)
+                        part.renameTo(file)
+                        if (!StudentTimer.current(this, id)) file.delete()
+                    }
+                } finally { part.delete() }
+            }
+        }.start()
+    }
+
+    private fun showExperimentReminder(message: String) {
+        experimentReminderPopup?.dismiss()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val margin = (24 * resources.displayMetrics.density).toInt()
         repeat(2) {
             row.addView(TextView(this).apply {
-                text = "你已经做了三分钟实验"
+                text = message
                 textSize = 28f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
@@ -830,7 +846,6 @@ class MainActivity : AppCompatActivity() {
             showAtLocation(mainRoot, Gravity.CENTER, 0, 0)
         }
         experimentReminderPopup = popup
-        playPrompt("student_three_minutes")
         mainHandler.postDelayed({ popup.dismiss() }, 6_000L)
     }
 
@@ -913,6 +928,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (photoControls.touch(event)) return true
+        if (screenState == ScreenState.DEMO_PLAYING) {
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) videoProgress.clear()
+            if (event.actionMasked == MotionEvent.ACTION_UP && videoProgress.release()) {
+                gestureDetector.onTouchEvent(event)
+                return true
+            }
+        }
         if (::gestureDetector.isInitialized && gestureDetector.onTouchEvent(event)) {
             return true
         }
@@ -927,14 +949,14 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_PAGE_DOWN,
                 KeyEvent.KEYCODE_FORWARD -> {
-                    moveFocus(1)
+                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(1) else moveFocus(1)
                     return true
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_PAGE_UP -> {
-                    moveFocus(-1)
+                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(-1) else moveFocus(-1)
                     return true
                 }
 
@@ -978,6 +1000,14 @@ class MainActivity : AppCompatActivity() {
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
             handleBackGesture()
+            return true
+        }
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            if (screenState != ScreenState.DEMO_PLAYING || e1 == null) return false
+            val dx = e2.x - e1.x
+            if (abs(dx) < 12 || abs(dx) < abs(e2.y - e1.y)) return false
+            videoProgress.drag(-dx, mainRoot.width / 2)
             return true
         }
 
@@ -1043,7 +1073,7 @@ class MainActivity : AppCompatActivity() {
                 panel.root.scrollTo(0, 0)
             }
             panel.statusText.visibility = View.VISIBLE
-            panel.statusText.text = "双击退出，或说“停止播放”"
+            panel.statusText.text = "右镜腿前后滑动调进度，双击退出"
             panel.resultText.visibility = View.GONE
         }
     }
@@ -1112,6 +1142,13 @@ class MainActivity : AppCompatActivity() {
                     "model" to "qwen3.5-omni-flash-realtime",
                 ), "audio", file, "application/octet-stream")
                 runOnUiIfCurrent(token) {
+                    if (studentForeground && context == "student_idle" && context == voiceContextValue() &&
+                        state == "IDLE" && recordingService?.studentState == StudentRecordState.IDLE) {
+                        TimerRequest.parse(json.optString("transcript"))?.let {
+                            setStudentTimer(it)
+                            return@runOnUiIfCurrent
+                        }
+                    }
                     if (studentForeground && context == voiceContextValue() && state == (recordingService?.studentState?.name ?: "IDLE") &&
                         json.optString("intent", "no_action") !in setOf("no_action", "unclear", "unknown")) {
                         studentRecentDialogue = json.optString("transcript").take(700)
@@ -1478,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
                     player.isLooping = false
                     player.setVolume(if (index == 0) 1.0f else 0.0f, if (index == 0) 1.0f else 0.0f)
                     panel.demoVideoView.start()
+                    if (index == 0) videoProgress.reveal()
                     lastStatusText = "正在播放"
                     renderScreen()
                     mainHandler.postDelayed({ startVoiceIntentLoop() }, 800L)
@@ -1509,6 +1547,7 @@ class MainActivity : AppCompatActivity() {
             panel.demoVideoContainer.visibility = View.GONE
         }
         passiveListenMode = PassiveListenMode.NONE
+        videoProgress.clear()
         activeDemoVideo = null
         if (announce) {
             playPrompt("demo_stop") {
@@ -2228,9 +2267,7 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.APP_MODE == "student") AssistantAudio.followSystem(this)
         studentForeground = true
         if (::leftPanel.isInitialized) startVoiceIntentLoop()
-        if (experimentReminderAt != 0L && !experimentReminderShown) {
-            mainHandler.postAtTime(experimentReminderRunnable, experimentReminderAt)
-        }
+        if (::leftPanel.isInitialized) StudentTimer.onDue = { showExperimentReminder(it) }
     }
 
     override fun onPause() {
@@ -2238,7 +2275,8 @@ class MainActivity : AppCompatActivity() {
         photoControls.close()
         if (BuildConfig.APP_MODE == "student") AssistantAudio.stopFollowing()
         studentForeground = false
-        mainHandler.removeCallbacks(experimentReminderRunnable)
+        if (::leftPanel.isInitialized) videoProgress.clear()
+        StudentTimer.onDue = null
         experimentReminderPopup?.dismiss()
         operationToken += 1
         stopVoiceIntentRecording()
@@ -2258,7 +2296,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::recognitionIndicator.isInitialized) recognitionIndicator.close()
-        mainHandler.removeCallbacks(experimentReminderRunnable)
+        StudentTimer.onDue = null
         experimentReminderPopup?.dismiss()
         mainHandler.removeCallbacks(welcomeRunnable)
         mainHandler.removeCallbacks(thinkingRunnable)
