@@ -37,8 +37,8 @@ android {
     productFlavors {
         create("student") {
             dimension = "role"
-            versionCode = 20
-            versionName = "2.6.9-student"
+            versionCode = 21
+            versionName = "2.6.10-student"
             buildConfigField("String", "APP_MODE", "\"student\"")
             val usb = providers.gradleProperty("studentTest").isPresent || providers.gradleProperty("studentUsb").isPresent
             buildConfigField("boolean", "LOCAL_USB", usb.toString())
@@ -51,8 +51,8 @@ android {
         }
         create("teacher") {
             dimension = "role"
-            versionCode = 19
-            versionName = "2.5.6"
+            versionCode = 21
+            versionName = "2.5.7"
             applicationIdSuffix = ".teacher"
             val usb = providers.gradleProperty("teacherUsb").isPresent
             versionNameSuffix = if (usb) "-teacher-usb" else "-teacher"

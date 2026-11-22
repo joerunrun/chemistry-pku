@@ -73,7 +73,7 @@ internal class StudentAudioCapture(
                             totalSamples
                         }
                         if (!acceptCommands) { phrases.clear(); continue }
-                        val sentence = phrases.append(pcm, PcmAudioGate.hasMeaningfulAudio(pcm, 120.0, 900))
+                        val sentence = phrases.append(pcm, PcmAudioGate.hasMeaningfulAudio(pcm))
                         if (sentence != null) onUtterance(StudentUtterance(sentence, endSample))
                     }
                 } catch (error: Throwable) {

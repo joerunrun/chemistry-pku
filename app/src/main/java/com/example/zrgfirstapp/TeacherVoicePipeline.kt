@@ -45,8 +45,8 @@ internal class PcmRingBuffer(private val capacity: Int) {
 internal object PcmAudioGate {
     fun hasMeaningfulAudio(
         pcm: ByteArray,
-        minimumRms: Double = 180.0,
-        minimumPeak: Int = 1_200,
+        minimumRms: Double = 150.0,
+        minimumPeak: Int = 1_125,
     ): Boolean {
         if (pcm.size < 2) return false
         var sumSquares = 0.0

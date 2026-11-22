@@ -494,7 +494,7 @@ class TeacherActivity : AppCompatActivity() {
             utteranceEpoch = epoch
         }
         if (voiceRecognitionPaused || activePlayer != null || teacherExitInProgress) return
-        val sentence = utterances.append(pcm, PcmAudioGate.hasMeaningfulAudio(pcm, 120.0, 900)) ?: return
+        val sentence = utterances.append(pcm, PcmAudioGate.hasMeaningfulAudio(pcm)) ?: return
         mainHandler.post {
             if (voiceEpoch.accepts(epoch) && !voiceRecognitionPaused && !teacherExitInProgress) {
                 enqueueVoiceWindow(sentence)
