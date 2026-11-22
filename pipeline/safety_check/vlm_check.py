@@ -10,7 +10,7 @@ _PARENT = str(Path(__file__).resolve().parent.parent.parent)
 if _PARENT not in sys.path:
     sys.path.insert(0, _PARENT)
 
-from client_factory import create_chat_client
+from pipeline.common.vlm_client import ANALYSIS_MODEL, create_vlm
 from openrouter_client import build_text_part, prepare_image_part
 from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER
 
@@ -45,15 +45,7 @@ def analyze(
     if not retrieved:
         return "未发现明显安全问题。", 0.0
 
-    client = create_chat_client(provider)
-    if model:
-        client.config.model = model
-    elif provider == "ali":
-        client.config.model = "qwen3.6-flash"
-    elif provider == "gemini":
-        client.config.model = "gemini-3-flash-preview"
-    elif provider == "qiniu":
-        client.config.model = "google/gemini-3.5-flash"
+    client = create_vlm(DEFAULT_VLM_PROVIDER, ANALYSIS_MODEL)
 
     # 构建安全检查要点。对模型隐藏检索/数据库来源，只作为内部上下文。
     desc_parts: list[str] = []

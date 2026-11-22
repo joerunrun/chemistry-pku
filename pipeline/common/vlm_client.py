@@ -5,8 +5,9 @@ import time
 from pathlib import Path
 from typing import Any, Generator
 
-DEFAULT_VLM_PROVIDER = "qiniu"
-DEFAULT_VLM_MODEL = "google/gemini-3.5-flash"
+DEFAULT_VLM_PROVIDER = "ali"
+DEFAULT_VLM_MODEL = "qwen3.8-flash"
+ANALYSIS_MODEL = "qwen4-max"
 
 PARENT_DIR = str(Path(__file__).resolve().parent.parent.parent)
 if PARENT_DIR not in sys.path:
@@ -24,42 +25,17 @@ from openrouter_client import (
 SYSTEM_PROMPT = "你是化学实验图像分析与纠错助手。你擅长对比两张标注了彩色检测框的实验装置图片，找出装置差异并判断错误。"
 
 # 每个 provider 可用的模型列表
-PROVIDER_MODELS: dict[str, list[dict[str, str]]] = {
-    "openrouter": [
-        {"value": "qwen/qwen3-vl-8b-instruct", "label": "Qwen3-VL 8B"},
-        {"value": "qwen/qwen2.5-vl-72b-instruct", "label": "Qwen2.5-VL 72B"},
-        {"value": "google/gemini-2.5-flash-preview", "label": "Gemini 2.5 Flash"},
-        {"value": "google/gemini-2.5-pro-preview", "label": "Gemini 2.5 Pro"},
-        {"value": "deepseek/deepseek-v3-0324", "label": "DeepSeek V3"},
-    ],
-    "ali": [
-        {"value": "qwen3.6-flash", "label": "Qwen3.6 Flash"},
-        {"value": "qwen3-235b-a22b", "label": "Qwen3 235B-A22B"},
-        {"value": "qwen2.5-vl-72b-instruct", "label": "Qwen2.5-VL 72B"},
-        {"value": "qwen2.5-vl-32b-instruct", "label": "Qwen2.5-VL 32B"},
-    ],
-    "gemini": [
-        {"value": "gemini-3-flash-preview", "label": "Gemini 3 Flash"},
-        {"value": "gemini-2.5-flash-preview-05-20", "label": "Gemini 2.5 Flash"},
-        {"value": "gemini-2.5-pro-preview-05-06", "label": "Gemini 2.5 Pro"},
-    ],
-    "qiniu": [
-        {"value": "google/gemini-3.5-flash", "label": "Qiniu Gemini 3.5 Flash"},
-        {"value": "gemini3flash", "label": "Qiniu Gemini 3 Flash"},
-    ],
-}
+PROVIDER_MODELS = {"ali": [
+    {"value": DEFAULT_VLM_MODEL, "label": "Qwen 3.8 Flash"},
+    {"value": ANALYSIS_MODEL, "label": "Qwen 4 Max"},
+]}
 
 
 def create_vlm(provider: str, model: str | None = None) -> Any:
-    client = create_chat_client(provider)
-    if model:
-        client.config.model = model
-    elif provider == "ali":
-        client.config.model = "qwen3.6-flash"
-    elif provider == "gemini":
-        client.config.model = "gemini-3-flash-preview"
-    elif provider == "qiniu":
-        client.config.model = "google/gemini-3.5-flash"
+    # Older APKs and queued jobs can still carry a legacy provider/model.
+    client = create_chat_client(DEFAULT_VLM_PROVIDER)
+    client.config.model = model if model in {DEFAULT_VLM_MODEL, ANALYSIS_MODEL} else ANALYSIS_MODEL
+    client.config.enable_thinking = client.config.model == ANALYSIS_MODEL
     return client
 
 

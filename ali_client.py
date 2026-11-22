@@ -74,8 +74,7 @@ class AliyunQwenClient:
         }
         if max_tokens is not None:
             request_kwargs["max_tokens"] = max_tokens
-        if reasoning_enabled or self.config.enable_thinking:
-            request_kwargs["extra_body"] = {"enable_thinking": True}
+        request_kwargs["extra_body"] = {"enable_thinking": reasoning_enabled or self.config.enable_thinking}
 
         try:
             response = self._client.chat.completions.create(**request_kwargs)
@@ -105,8 +104,7 @@ class AliyunQwenClient:
         }
         if max_tokens is not None:
             request_kwargs["max_tokens"] = max_tokens
-        if reasoning_enabled or self.config.enable_thinking:
-            request_kwargs["extra_body"] = {"enable_thinking": True}
+        request_kwargs["extra_body"] = {"enable_thinking": reasoning_enabled or self.config.enable_thinking}
 
         try:
             stream = self._client.chat.completions.create(**request_kwargs)

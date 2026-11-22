@@ -7,7 +7,7 @@ import os
 import re
 from typing import Any
 
-from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
+from pipeline.common.vlm_client import ANALYSIS_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
 
 
 MAX_INPUT_CHARS = 60_000
@@ -103,8 +103,8 @@ def generate_daily_course(
     provider: str | None = None,
     model: str | None = None,
 ) -> dict[str, Any]:
-    provider = (provider or os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER)).strip()
-    model = (model or os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL)).strip()
+    provider = DEFAULT_VLM_PROVIDER
+    model = ANALYSIS_MODEL
     client = create_vlm(provider, model)
     response = client.chat([
         {"role": "user", "content": build_daily_course_prompt(date_text, transcripts, experiment_contexts)},

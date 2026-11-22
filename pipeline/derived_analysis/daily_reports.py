@@ -1,9 +1,10 @@
 """Produce a short overview and a complete, cleaned daily account."""
-from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
+from pipeline.common.vlm_client import ANALYSIS_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
 from pipeline.derived_analysis.daily_course import _json_from_model
 
 
-def generate_daily_reports(date_text, transcripts, *, provider=DEFAULT_VLM_PROVIDER, model=DEFAULT_VLM_MODEL, role="teacher"):
+def generate_daily_reports(date_text, transcripts, *, provider=DEFAULT_VLM_PROVIDER, model=ANALYSIS_MODEL, role="teacher"):
+    provider, model = DEFAULT_VLM_PROVIDER, ANALYSIS_MODEL
     client = create_vlm(provider, model)
     subject = "学习" if role == "student" else "教学"
     parts, summaries = [], []

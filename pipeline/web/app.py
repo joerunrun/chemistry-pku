@@ -39,7 +39,7 @@ from pipeline.common.cv_wrapper import (
     load_reference_image,
 )
 from pipeline.common.timing import StepTimer, TimingRecord
-from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, PROVIDER_MODELS
+from pipeline.common.vlm_client import ANALYSIS_MODEL, DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, PROVIDER_MODELS
 from pipeline.experiments import get_experiment_config, list_specs, resolve_experiment_spec
 from pipeline.experiments.spec_loader import SPECS_DIR
 from pipeline.media_analysis import MediaAnalysisQueue
@@ -2187,8 +2187,8 @@ def workspace_teacher_create_report():
         "transcript": item["transcript"],
         "started_at": item["started_at"],
     } for item in selected]
-    provider = os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER).strip() or DEFAULT_VLM_PROVIDER
-    model = os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL).strip() or DEFAULT_VLM_MODEL
+    provider = DEFAULT_VLM_PROVIDER
+    model = ANALYSIS_MODEL
     experiment_contexts = []
     seen_experiments: set[str] = set()
     for item in transcripts:
@@ -2370,8 +2370,8 @@ def teacher_admin_create_common_issues():
         _write_common_issue_json(report_path, base_report)
         return jsonify({"report": base_report}), 200
 
-    provider = os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER).strip() or DEFAULT_VLM_PROVIDER
-    model = os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL).strip() or DEFAULT_VLM_MODEL
+    provider = DEFAULT_VLM_PROVIDER
+    model = ANALYSIS_MODEL
     job = {
         "job_id": report_id,
         "report_id": report_id,
@@ -2466,8 +2466,8 @@ def teacher_admin_create_daily_course():
             "name": str((cfg or {}).get("name", experiment_type)),
         })
 
-    provider = os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER).strip() or DEFAULT_VLM_PROVIDER
-    model = os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL).strip() or DEFAULT_VLM_MODEL
+    provider = DEFAULT_VLM_PROVIDER
+    model = ANALYSIS_MODEL
     job = {
         "job_id": report_id,
         "report_id": report_id,
@@ -3379,8 +3379,8 @@ def glasses_qa():
         if not question:
             return jsonify({"error": "question is required."}), 400
 
-        provider = str(payload.get("provider", _GLASSES_DEFAULT_PROVIDER)).strip() or _GLASSES_DEFAULT_PROVIDER
-        model = str(payload.get("model", _GLASSES_DEFAULT_MODEL)).strip() or _GLASSES_DEFAULT_MODEL
+        provider = DEFAULT_VLM_PROVIDER
+        model = DEFAULT_VLM_MODEL
 
         from pipeline.qa.llm_qa import answer_question
 
@@ -3613,8 +3613,8 @@ def create_glasses_job():
         if mode == "experiment" and resolve_experiment_spec(experiment_type) is None:
             return jsonify({"error": f"Unknown experiment_type: {experiment_type}"}), 400
 
-        provider = request.form.get("provider", _GLASSES_DEFAULT_PROVIDER).strip() or _GLASSES_DEFAULT_PROVIDER
-        model = request.form.get("model", _GLASSES_DEFAULT_MODEL).strip() or _GLASSES_DEFAULT_MODEL
+        provider, model = DEFAULT_VLM_PROVIDER, ANALYSIS_MODEL
+
         image_bytes = uploaded.read()
         if not image_bytes:
             return jsonify({"error": "Uploaded image is empty."}), 400

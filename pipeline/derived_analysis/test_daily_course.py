@@ -35,7 +35,7 @@ def test_generate_daily_course_normalizes_model_result(monkeypatch):
     )
     assert result["title"] == "课程回顾"
     assert result["course_content"] == "今天完成了实验并讨论了操作要点。"
-    assert result["provider"] == "test"
+    assert result["provider"] == "ali" and result["model"] == "qwen4-max"
 
 
 def test_full_daily_account_keeps_late_content_in_long_recordings(monkeypatch):

@@ -5,7 +5,7 @@ import os
 import re
 from typing import Any
 
-from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
+from pipeline.common.vlm_client import ANALYSIS_MODEL, DEFAULT_VLM_PROVIDER, create_vlm
 
 
 MAX_TRANSCRIPT_CHARS = 30_000
@@ -129,8 +129,8 @@ def generate_common_issues(
     provider: str | None = None,
     model: str | None = None,
 ) -> dict[str, Any]:
-    provider = (provider or os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER)).strip()
-    model = (model or os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL)).strip()
+    provider = DEFAULT_VLM_PROVIDER
+    model = ANALYSIS_MODEL
     client = create_vlm(provider, model)
     response = client.chat([
         {"role": "user", "content": build_common_issues_prompt(experiment, transcripts)},

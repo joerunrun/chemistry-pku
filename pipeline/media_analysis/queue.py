@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
-import mimetypes
 import os
 from pathlib import Path
 from threading import Lock
 import uuid
 
 from pipeline.common.vlm_client import DEFAULT_VLM_MODEL, DEFAULT_VLM_PROVIDER, build_image_part_from_bytes, create_vlm
+from pipeline.media_analysis.asr import ASR_MODEL, transcribe
 from pipeline.resource_paths import runtime_assets_dir
 
 
@@ -31,8 +30,6 @@ class MediaAnalysisQueue:
         self._lock = Lock()
         self._started = False
         self._queued: set[str] = set()
-        self._provider = os.getenv("MEDIA_ANALYSIS_PROVIDER", DEFAULT_VLM_PROVIDER).strip() or DEFAULT_VLM_PROVIDER
-        self._model = os.getenv("MEDIA_ANALYSIS_MODEL", DEFAULT_VLM_MODEL).strip() or DEFAULT_VLM_MODEL
 
     def start(self) -> None:
         with self._lock:
@@ -63,8 +60,8 @@ class MediaAnalysisQueue:
             "kind": kind,
             "media_dir": str(media_dir.resolve()),
             "filename": file_path.name,
-            "provider": self._provider,
-            "model": self._model,
+            "provider": DEFAULT_VLM_PROVIDER,
+            "model": ASR_MODEL if kind == "audio" else DEFAULT_VLM_MODEL,
             "created_at": self._now(),
             "updated_at": self._now(),
         }
@@ -93,6 +90,8 @@ class MediaAnalysisQueue:
             if not file_path.exists() or not file_path.is_file():
                 raise FileNotFoundError(f"media file not found: {file_path.name}")
 
+            job["provider"] = DEFAULT_VLM_PROVIDER
+            job["model"] = ASR_MODEL if job["kind"] == "audio" else DEFAULT_VLM_MODEL
             job["status"] = "running"
             job["updated_at"] = self._now()
             self._write_json(job_path, job)
@@ -126,20 +125,7 @@ class MediaAnalysisQueue:
                 self._queued.discard(str(job_path))
 
     def _transcribe_audio(self, path: Path, job: dict) -> dict:
-        audio_b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-        audio_format = path.suffix.lower().lstrip(".")
-        client = create_vlm(job["provider"], job["model"])
-        instruction = "请准确转写这段音频中的中文内容。只输出转写文本；没有清晰人声则输出：无清晰语音。"
-        if path.name == "feedback_audio.wav":
-            instruction = "准确转写用户的反馈建议，只输出反馈正文。去掉开头和结尾对助手说的开始、结束反馈口令，保留建议原意，不回答问题、不添加建议；没有清晰人声则输出：无清晰语音。"
-        text = client.chat([{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": instruction},
-                {"type": "input_audio", "input_audio": {"data": audio_b64, "format": audio_format}},
-            ],
-        }], temperature=0.0)
-        return {"transcript": text.strip()}
+        return {"transcript": transcribe(path)}
 
     def _describe_image(self, path: Path, job: dict) -> dict:
         image_bytes = path.read_bytes()
