@@ -106,9 +106,8 @@ def synthesize_text_to_audio(
     if not cleaned:
         raise ValueError("text is empty")
 
-    config = load_omni_config()
     tts_model = model or os.getenv("OMNI_TTS_MODEL", DEFAULT_TTS_MODEL).strip() or DEFAULT_TTS_MODEL
-    config = replace(config, model=tts_model)
+    config = load_omni_config(model=tts_model)
     if timeout_seconds is not None:
         config = replace(config, timeout_seconds=timeout_seconds)
 

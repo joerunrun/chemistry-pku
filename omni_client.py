@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -29,19 +30,27 @@ class OmniConfig:
     jpeg_optimize: bool
 
 
-def load_omni_config(require_api_key: bool = True) -> OmniConfig:
+def load_omni_config(require_api_key: bool = True, *, model: str | None = None) -> OmniConfig:
     api_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
     if require_api_key and not api_key:
         raise AliyunError("未读取到 DASHSCOPE_API_KEY。请先在环境变量或 .env 文件中配置。")
 
     ali_cfg = load_aliyun_config(require_api_key=False)
+    workspace = os.getenv("OMNI_38_WORKSPACE_ID", "").strip()
+    realtime_model = model or os.getenv("OMNI_MODEL", "qwen3.5-omni-flash-realtime").strip()
+    url = os.getenv("OMNI_REALTIME_URL", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime").strip()
+    voice = os.getenv("OMNI_VOICE", "Ethan").strip() or "Ethan"
+    if workspace:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,62}", workspace):
+            raise AliyunError("OMNI_38_WORKSPACE_ID 应填写北京地域的业务空间 ID。")
+        realtime_model = "qwen3.8-omni-flash-realtime"
+        url = f"wss://{workspace}.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime"
+        voice = "Tina"
     return OmniConfig(
         api_key=api_key,
-        model=os.getenv("OMNI_MODEL", "qwen3.5-omni-flash-realtime").strip(),
-        url=os.getenv(
-            "OMNI_REALTIME_URL", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
-        ).strip(),
-        voice=os.getenv("OMNI_VOICE", "Ethan").strip() or "Ethan",
+        model=realtime_model,
+        url=url,
+        voice=voice,
         timeout_seconds=int(os.getenv("OMNI_TIMEOUT_SECONDS", "90")),
         max_image_side=int(os.getenv("OMNI_MAX_IMAGE_SIDE", str(ali_cfg.max_image_side))),
         jpeg_quality=int(os.getenv("OMNI_JPEG_QUALITY", str(ali_cfg.jpeg_quality))),

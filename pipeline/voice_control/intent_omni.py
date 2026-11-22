@@ -269,9 +269,7 @@ def classify_audio_intent(
             return {"wake": False, "transcript": "", "timings": {}}
         return _safe_intent("", "unclear", "我没有听清，请再说一遍。", 0.0)
 
-    config = load_omni_config()
-    if model:
-        config = replace(config, model=model)
+    config = load_omni_config(model=model)
     if timeout_seconds is not None:
         config = replace(config, timeout_seconds=timeout_seconds)
     elif is_sleep_mode:

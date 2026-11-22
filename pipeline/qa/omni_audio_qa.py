@@ -73,9 +73,7 @@ def answer_audio_question(
     if not audio_bytes:
         raise ValueError("audio is empty")
 
-    config = load_omni_config()
-    if model:
-        config = replace(config, model=model)
+    config = load_omni_config(model=model)
     if timeout_seconds is not None:
         config = replace(config, timeout_seconds=timeout_seconds)
 
