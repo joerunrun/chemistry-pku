@@ -191,6 +191,13 @@ class MainActivity : AppCompatActivity() {
     )
     private var demoVideos: List<DemoVideo> = emptyList()
     private val demoPageSize = 3
+    private var playbackGeneration = 0
+    private val playbackTimeout = Runnable {
+        if (screenState == ScreenState.DEMO_PLAYING && activeDemoVideo != null) {
+            releaseDemoPlayers()
+            showResult("视频加载超时，请重试", "演示指引失败")
+        }
+    }
     private var activeDemoVideo: DemoVideo? = null
     private val resultReturnRunnable = Runnable {
         if (screenState == ScreenState.RESULT) {
@@ -803,6 +810,7 @@ class MainActivity : AppCompatActivity() {
         val id = runCatching { StudentTimer.schedule(this, timer) }.getOrElse {
             photoControls.show("定时器设置失败，请重试"); return
         }
+        playPrompt("timer_set")
         val label = if (replacing) "提醒已改为" else "已设提醒"
         showExperimentReminder("$label：${timer.durationText}后 ${timer.task}".trimEnd())
         if (timer.task.isNotBlank()) Thread {
@@ -949,14 +957,14 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_PAGE_DOWN,
                 KeyEvent.KEYCODE_FORWARD -> {
-                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(1) else moveFocus(1)
+                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(-1) else moveFocus(1)
                     return true
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_PAGE_UP -> {
-                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(-1) else moveFocus(-1)
+                    if (screenState == ScreenState.DEMO_PLAYING) videoProgress.step(1) else moveFocus(-1)
                     return true
                 }
 
@@ -1007,7 +1015,7 @@ class MainActivity : AppCompatActivity() {
             if (screenState != ScreenState.DEMO_PLAYING || e1 == null) return false
             val dx = e2.x - e1.x
             if (abs(dx) < 12 || abs(dx) < abs(e2.y - e1.y)) return false
-            videoProgress.drag(-dx, mainRoot.width / 2)
+            videoProgress.drag(dx, mainRoot.width / 2)
             return true
         }
 
@@ -1499,6 +1507,7 @@ class MainActivity : AppCompatActivity() {
         stopVoiceIntentRecording()
         passiveListenMode = PassiveListenMode.DEMO_STOP
         startVoiceIntentLoop()  // 视频播放期间保持苏醒
+        val generation = ++playbackGeneration
         activeDemoVideo = video
         activeTaskTitle = "演示指引"
         lastStatusText = "视频加载中"
@@ -1506,12 +1515,17 @@ class MainActivity : AppCompatActivity() {
         screenState = ScreenState.DEMO_PLAYING
         renderScreen()
 
+        mainHandler.removeCallbacks(playbackTimeout)
+        mainHandler.postDelayed(playbackTimeout, 20_000L)
+        var preparedEyes = 0
         playPrompt("demo_start") {
-            if (screenState != ScreenState.DEMO_PLAYING || activeDemoVideo != video) {
+            if (screenState != ScreenState.DEMO_PLAYING || generation != playbackGeneration) {
                 return@playPrompt
             }
             panels.forEachIndexed { index, panel ->
                 panel.demoVideoView.setOnPreparedListener { player ->
+                    if (generation != playbackGeneration || screenState != ScreenState.DEMO_PLAYING) return@setOnPreparedListener
+                    if (++preparedEyes == panels.size) mainHandler.removeCallbacks(playbackTimeout)
                     player.isLooping = false
                     player.setVolume(if (index == 0) 1.0f else 0.0f, if (index == 0) 1.0f else 0.0f)
                     panel.demoVideoView.start()
@@ -1521,13 +1535,14 @@ class MainActivity : AppCompatActivity() {
                     mainHandler.postDelayed({ startVoiceIntentLoop() }, 800L)
                 }
                 panel.demoVideoView.setOnCompletionListener {
-                    if (screenState == ScreenState.DEMO_PLAYING) {
+                    if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
                         stopDemoPlayback()
                         enterLiveMinimal()
                     }
                 }
                 panel.demoVideoView.setOnErrorListener { _, _, _ ->
-                    if (screenState == ScreenState.DEMO_PLAYING) {
+                    if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
+                        releaseDemoPlayers()
                         showResult("视频暂时无法播放。", "演示指引失败")
                     }
                     true
@@ -1542,23 +1557,32 @@ class MainActivity : AppCompatActivity() {
         announce: Boolean = false,
         returnToLive: Boolean = false,
     ) {
+        releaseDemoPlayers()
+        stopAssistantAudio()
+        if (returnToLive) enterLiveMinimal()
+        if (announce) playPrompt("demo_stop")
+    }
+
+    private fun releaseDemoPlayers() {
+        playbackGeneration++
+        operationToken++
+        studentPendingUtterances.clear()
+        activeDemoVideo = null
+        passiveListenMode = PassiveListenMode.NONE
+        mainHandler.removeCallbacks(playbackTimeout)
+        videoProgress.clear()
         panels.forEach { panel ->
-            panel.demoVideoView.stopPlayback()
+            panel.demoVideoView.apply {
+                setOnPreparedListener(null)
+                setOnCompletionListener(null)
+                setOnErrorListener(null)
+                stopPlayback()
+                setVideoURI(null)
+            }
             panel.demoVideoContainer.visibility = View.GONE
         }
-        passiveListenMode = PassiveListenMode.NONE
-        videoProgress.clear()
-        activeDemoVideo = null
-        if (announce) {
-            playPrompt("demo_stop") {
-                if (returnToLive) {
-                    enterLiveMinimal()
-                }
-            }
-        } else if (returnToLive) {
-            enterLiveMinimal()
-        }
     }
+
     private fun playPrompt(name: String, onDone: (() -> Unit)? = null) {
         val resId = resources.getIdentifier(name, "raw", packageName)
         if (resId == 0) {
@@ -2045,8 +2069,6 @@ class MainActivity : AppCompatActivity() {
             try {
                 val fields = linkedMapOf(
                     "mode" to selectedModeValue(),
-                    "provider" to "qiniu",
-                    "model" to "google/gemini-3.5-flash",
                     "check_request" to checkRequest,
                 )
                 val json = postMultipart(
@@ -2275,7 +2297,11 @@ class MainActivity : AppCompatActivity() {
         photoControls.close()
         if (BuildConfig.APP_MODE == "student") AssistantAudio.stopFollowing()
         studentForeground = false
-        if (::leftPanel.isInitialized) videoProgress.clear()
+        if (screenState == ScreenState.DEMO_PLAYING) {
+            stopDemoPlayback()
+            screenState = ScreenState.LIVE_MINIMAL
+            renderScreen()
+        }
         StudentTimer.onDue = null
         experimentReminderPopup?.dismiss()
         operationToken += 1

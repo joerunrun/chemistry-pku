@@ -40,7 +40,7 @@ class VideoSeekTest {
                 assertTrue("both eyes playing", positions().all { it in 100..10000 })
                 scenario.onActivity { a ->
                     val time = SystemClock.uptimeMillis()
-                    for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 550f, MotionEvent.ACTION_MOVE to 260f, MotionEvent.ACTION_UP to 260f)) {
+                    for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 260f, MotionEvent.ACTION_MOVE to 550f, MotionEvent.ACTION_UP to 550f)) {
                         val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, 140f, 0)
                         a.dispatchTouchEvent(event)
                         event.recycle()
@@ -48,6 +48,9 @@ class VideoSeekTest {
                 }
                 Thread.sleep(800)
                 assertTrue("both eyes seek forward", positions().all { it > 10000 })
+                scenario.onActivity { it.onBackPressed() }
+                Thread.sleep(1100)
+                assertTrue("both players stopped", positions().all { it == 0 })
             }
         } finally { movie.delete() }
     }
