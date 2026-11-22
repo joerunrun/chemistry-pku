@@ -96,6 +96,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="center" />
+        <TextView
+            android:id="@+id/demo_loading_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#000000"
+            android:gravity="center"
+            android:text="正在加载视频…"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp" />
     </FrameLayout>
 
     <ProgressBar

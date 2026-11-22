@@ -3,6 +3,7 @@ package com.example.zrgfirstapp
 import android.content.Intent
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.widget.VideoView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,12 +21,17 @@ class VideoSeekTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-                scenario.onActivity { a ->
+                fun covers(a: MainActivity) = listOf(R.id.left_eye_panel, R.id.right_eye_panel).map {
+                    a.findViewById<View>(it).findViewById<View>(R.id.demo_loading_cover)
+                }
+                fun play(id: String) = scenario.onActivity { a ->
                     val type = MainActivity::class.java.declaredClasses.single { it.simpleName == "DemoVideo" }
                     val ctor = type.declaredConstructors.single().apply { isAccessible = true }
                     val play = MainActivity::class.java.getDeclaredMethod("playDemoVideo", type).apply { isAccessible = true }
-                    play.invoke(a, ctor.newInstance("fixture", "fixture", movie.toURI().toString()))
+                    play.invoke(a, ctor.newInstance(id, id, movie.toURI().toString()))
+                    assertTrue("loading covers both eyes", covers(a).all { it.isShown })
                 }
+                play("first")
                 fun positions(): List<Int> {
                     var values = emptyList<Int>()
                     scenario.onActivity { a ->
@@ -35,9 +41,17 @@ class VideoSeekTest {
                     }
                     return values
                 }
-                val deadline = SystemClock.elapsedRealtime() + 12_000
-                while (positions().any { it < 100 } && SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
-                assertTrue("both eyes playing", positions().all { it in 100..10000 })
+                fun awaitNewFrames() {
+                    val deadline = SystemClock.elapsedRealtime() + 12_000
+                    var rendered = false
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        scenario.onActivity { a -> rendered = covers(a).all { it.visibility == View.GONE } }
+                        if (rendered && positions().all { it in 100..10000 }) return
+                        Thread.sleep(100)
+                    }
+                    throw AssertionError("new video did not render in both eyes")
+                }
+                awaitNewFrames()
                 scenario.onActivity { a ->
                     val time = SystemClock.uptimeMillis()
                     for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 260f, MotionEvent.ACTION_MOVE to 550f, MotionEvent.ACTION_UP to 550f)) {
@@ -48,6 +62,9 @@ class VideoSeekTest {
                 }
                 Thread.sleep(800)
                 assertTrue("both eyes seek forward", positions().all { it > 10000 })
+                scenario.onActivity { it.onBackPressed() }
+                play("second")
+                awaitNewFrames()
                 scenario.onActivity { it.onBackPressed() }
                 Thread.sleep(1100)
                 assertTrue("both players stopped", positions().all { it == 0 })

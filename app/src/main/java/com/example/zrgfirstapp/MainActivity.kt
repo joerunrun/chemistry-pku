@@ -937,7 +937,7 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (photoControls.touch(event)) return true
         if (screenState == ScreenState.DEMO_PLAYING) {
-            if (event.actionMasked == MotionEvent.ACTION_CANCEL) videoProgress.clear()
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) videoProgress.cancelDrag()
             if (event.actionMasked == MotionEvent.ACTION_UP && videoProgress.release()) {
                 gestureDetector.onTouchEvent(event)
                 return true
@@ -1503,6 +1503,8 @@ class MainActivity : AppCompatActivity() {
             showResult("找到“${demoDisplayLabel(video)}”的资料，暂时没有可播放的视频文件。", "演示指引")
             return
         }
+        if (activeDemoVideo != null) releaseDemoPlayers()
+        setVideoLoading(true)
         stopAssistantAudio()
         stopVoiceIntentRecording()
         passiveListenMode = PassiveListenMode.DEMO_STOP
@@ -1517,39 +1519,53 @@ class MainActivity : AppCompatActivity() {
 
         mainHandler.removeCallbacks(playbackTimeout)
         mainHandler.postDelayed(playbackTimeout, 20_000L)
-        var preparedEyes = 0
-        playPrompt("demo_start") {
-            if (screenState != ScreenState.DEMO_PLAYING || generation != playbackGeneration) {
-                return@playPrompt
-            }
-            panels.forEachIndexed { index, panel ->
-                panel.demoVideoView.setOnPreparedListener { player ->
-                    if (generation != playbackGeneration || screenState != ScreenState.DEMO_PLAYING) return@setOnPreparedListener
-                    if (++preparedEyes == panels.size) mainHandler.removeCallbacks(playbackTimeout)
-                    player.isLooping = false
-                    player.setVolume(if (index == 0) 1.0f else 0.0f, if (index == 0) 1.0f else 0.0f)
-                    panel.demoVideoView.start()
-                    if (index == 0) videoProgress.reveal()
+        val renderedEyes = mutableSetOf<Int>()
+        playPrompt("demo_start")
+        panels.forEachIndexed { index, panel ->
+            panel.demoVideoView.setOnInfoListener { _, info, _ ->
+                if (generation == playbackGeneration && info == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START &&
+                    renderedEyes.add(index) && renderedEyes.size == panels.size) {
+                    mainHandler.removeCallbacks(playbackTimeout)
+                    setVideoLoading(false)
+                    videoProgress.ready()
                     lastStatusText = "正在播放"
-                    renderScreen()
-                    mainHandler.postDelayed({ startVoiceIntentLoop() }, 800L)
                 }
-                panel.demoVideoView.setOnCompletionListener {
-                    if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
-                        stopDemoPlayback()
-                        enterLiveMinimal()
-                    }
-                }
-                panel.demoVideoView.setOnErrorListener { _, _, _ ->
-                    if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
-                        releaseDemoPlayers()
-                        showResult("视频暂时无法播放。", "演示指引失败")
-                    }
-                    true
-                }
-                panel.demoVideoView.setAudioAttributes(AssistantAudio.videoAttributes)
-                panel.demoVideoView.setVideoURI(Uri.parse(video.streamUrl))
+                false
             }
+            panel.demoVideoView.setOnPreparedListener { player ->
+                if (generation != playbackGeneration || screenState != ScreenState.DEMO_PLAYING) return@setOnPreparedListener
+                player.setOnSeekCompleteListener {
+                    if (generation == playbackGeneration) videoProgress.onSeekComplete(index)
+                }
+                player.isLooping = false
+                player.setVolume(if (index == 0) 1.0f else 0.0f, if (index == 0) 1.0f else 0.0f)
+                panel.demoVideoView.start()
+                if (index == 0) mainHandler.postDelayed({
+                    if (generation == playbackGeneration) startVoiceIntentLoop()
+                }, 800L)
+            }
+            panel.demoVideoView.setOnCompletionListener {
+                if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
+                    stopDemoPlayback()
+                    enterLiveMinimal()
+                }
+            }
+            panel.demoVideoView.setOnErrorListener { _, _, _ ->
+                if (generation == playbackGeneration && screenState == ScreenState.DEMO_PLAYING) {
+                    releaseDemoPlayers()
+                    showResult("视频暂时无法播放。", "演示指引失败")
+                }
+                true
+            }
+            panel.demoVideoView.setAudioAttributes(AssistantAudio.videoAttributes)
+            panel.demoVideoView.setVideoURI(Uri.parse(video.streamUrl))
+        }
+    }
+
+    private fun setVideoLoading(visible: Boolean) {
+        panels.forEach { panel ->
+            panel.demoVideoContainer.findViewById<View>(R.id.demo_loading_cover).visibility =
+                if (visible) View.VISIBLE else View.GONE
         }
     }
 
@@ -1571,9 +1587,11 @@ class MainActivity : AppCompatActivity() {
         passiveListenMode = PassiveListenMode.NONE
         mainHandler.removeCallbacks(playbackTimeout)
         videoProgress.clear()
+        setVideoLoading(true)
         panels.forEach { panel ->
             panel.demoVideoView.apply {
                 setOnPreparedListener(null)
+                setOnInfoListener(null)
                 setOnCompletionListener(null)
                 setOnErrorListener(null)
                 stopPlayback()
